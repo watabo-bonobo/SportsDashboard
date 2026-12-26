@@ -144,6 +144,39 @@ export interface Squad {
   checked?: string[];
 }
 
+/** 次の相手の情報に出す1試合。score と outcome は、過去の対戦では鹿島から、直近の試合では相手から見たもの */
+export interface OpponentGame {
+  /** "YYYY-MM-DD"（Ｊクラブの直近5試合には日付が無い） */
+  date?: string;
+  opponent?: string;
+  home: boolean;
+  score: string;
+  outcome: 'win' | 'draw' | 'loss';
+  competition?: string;
+}
+
+/** 鹿島の次の相手。取れなかった項目は無い（海外クラブは通算成績・得点者が公式に無い） */
+export interface NextOpponent {
+  /** どの試合の相手か（SportEvent の id） */
+  eventId: string;
+  opponent: string;
+  /** 相手の所属リーグ（"J1" など） */
+  league?: string;
+  /** 鹿島から見た通算の対戦成績 */
+  total?: { played: number; win: number; draw: number; loss: number };
+  /** 過去の対戦（新しい順、最大5試合） */
+  meetings?: OpponentGame[];
+  /** 相手の直近の試合（新しい順、最大5試合） */
+  form?: OpponentGame[];
+  scorers?: { player: string; position?: string; number?: number; goals: number }[];
+  /** 得点上位の最後の人と同じ得点で、載せきれなかった人数 */
+  scorersTied?: number;
+  /** table: 順位表の名前（"J1"・"J2"・"ACL"） */
+  standing?: { table: string; rank: number; points: number; win: number; draw: number; loss: number };
+  source?: string;
+  scorersSource?: string;
+}
+
 export interface EventData {
   updatedAt: string;
   events: SportEvent[];
@@ -151,4 +184,6 @@ export interface EventData {
   standings?: Standings[];
   /** 鹿島のメンバーと不在（自動収集。なければ表示しない） */
   kashima?: Squad;
+  /** 鹿島の次の相手（自動収集。なければ表示しない） */
+  kashimaNext?: NextOpponent;
 }

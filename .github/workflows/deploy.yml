@@ -4,22 +4,59 @@ on:
   push:
     branches: [main]
   schedule:
-    # 1時間ごと（毎時7分）に試合情報を集め直して公開する
-    - cron: '7 * * * *'
+    # 1時間ごとに試合情報を集め直して公開する。
+    # GitHub は混雑すると定期実行を間引く（毎時1回の設定だと実際は4〜7時間おきだった）ので、
+    # 15分おきに起動し、前回の公開から50分たっていなければ収集を飛ばす。
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: false
+permissions: {}
 
 jobs:
-  deploy:
+  # 定期実行のときだけ、前回の公開からの経過時間を見て収集するか決める
+  check:
     runs-on: ubuntu-latest
+    permissions:
+      deployments: read
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          MIN_INTERVAL_MINUTES: 50
+        run: |
+          if [ "$EVENT" != "schedule" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # 公開のたびに github-pages 環境のデプロイが1つ作られるので、その最新の時刻を見る
+          last=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=github-pages&per_page=1" \
+            --jq '.[0].created_at // empty') || last=""
+          if [ -z "$last" ]; then
+            echo "前回の公開が見つからないので収集します"
+            echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          elapsed=$(( ($(date +%s) - $(date -d "$last" +%s)) / 60 ))
+          if [ "$elapsed" -ge "$MIN_INTERVAL_MINUTES" ]; then
+            echo "前回の公開（$last）から${elapsed}分たったので収集します"
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "前回の公開（$last）から${elapsed}分なので今回は飛ばします"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy:
+    needs: check
+    if: needs.check.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -41,3 +78,29 @@ jobs:
           path: dist
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # 公開リポジトリは60日間コミットが無いと定期実行が止まるので、
+  # 最後のコミットから45日たったら空のコミットを1つ積んで止まらないようにする
+  keepalive:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: keepalive
+      cancel-in-progress: false
+    env:
+      KEEPALIVE_DAYS: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Keep scheduled runs alive
+        run: |
+          last=$(git log -1 --format=%ct)
+          days=$(( ($(date +%s) - last) / 86400 ))
+          if [ "$days" -lt "$KEEPALIVE_DAYS" ]; then
+            echo "最後のコミットから${days}日なので何もしません"; exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --allow-empty -m "定期実行を止めないための自動コミット（${days}日コミットが無かったため）"
+          git push origin HEAD

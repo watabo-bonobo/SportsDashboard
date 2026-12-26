@@ -773,3 +773,128 @@ describe('野球日本代表（NPB）', () => {
     expect(events[1].source).toBe('https://npb.jp/scores/2026/0223/h-samurai-02/');
   });
 });
+
+describe('鹿島の次の相手', () => {
+  const team = (name) => `<span class="m-matchup-history__team-name" data-media="pc">${name}</span>`;
+  const meeting = (date, home, hs, as, away) =>
+    `<a class="m-matchup-history__link"><p class="m-matchup-history__date">${date}</p><p class="m-matchup-history__season">明治安田Ｊ１リーグ　第13節</p>
+     ${team(home)}<span class="m-matchup-history__score">${hs}</span><span class="m-matchup-history__score">${as}</span>${team(away)}</a>`;
+  const game = (vs, r, score) =>
+    `<p class="o-team-comparison__stats-title-horizontal-line">vs <!-- -->${vs}</p><div class="o-team-comparison__match-result"><p>${r}</p><p>${score}</p></div>
+     <p class="o-team-comparison__match-tournament" data-media="pc">明治安田Ｊ２リーグ</p><p class="o-team-comparison__match-tournament" data-media="sp">明治安田Ｊ２</p>`;
+  const win = (n) => `<p class="o-team-comparison__win-total o-team-comparison__win-info">${n}</p>`;
+  // 通算・過去の対戦は、ページの後ろに分かれて届く（P:1）
+  const statsHtml = (played = 10) => `
+    <a class="o-page-header__club" href="/club/kashima/"></a><a class="o-page-header__club" href="/club/yokohamafc/"></a>
+    <div class="o-team-comparison o-team-comparison--past-games">
+      <div class="o-team-comparison__wrapper"><a class="o-team-comparison__club-icon" href="/club/kashima/"></a>${game('町田 (H)', 'W', '1-0')}</div>
+      <div class="o-team-comparison__wrapper"><a class="o-team-comparison__club-icon" href="/club/yokohamafc/"></a>${game('鳥栖 (A)', 'L', '1-3')}${game('八戸 (H)', 'W', '3-1')}</div>
+    </div><template id="P:1"></template>
+    <div hidden id="S:1"><div class="o-team-comparison--win-loss">
+      <a class="o-team-comparison__club-name">鹿島アントラーズ</a><p class="o-team-comparison__total-matches-value">${played}</p>
+      <p class="o-team-comparison__total-matches-draw">引き分け<!-- -->: 0</p><a class="o-team-comparison__club-name">横浜ＦＣ</a>
+      ${win(8)}<p class="o-team-comparison__win-total o-team-comparison__win-title">勝利</p>${win(2)}</div>
+      ${meeting('2023/3/4', '横浜ＦＣ', 1, 3, '鹿島アントラーズ')}${meeting('2025/11/8', '鹿島アントラーズ', 1, 2, '横浜ＦＣ')}</div>`;
+  const scorersHtml = [5, 5, 4, 3, 3, 3, 2]
+    .map((g, i) => `<div class="m-ranking-player-list-item" name="選手${i}" score="${g}"><p class="m-ranking-player-list-item__player-position">FW ${i + 1}</p></div>`)
+    .join('');
+  const cell = (k, v) => `<td class="o-table__cell--${k}">${v}</td>`;
+  const standingsHtml = (pc, sp) =>
+    `<table><tr class="o-table__row">${cell('ranking', 4)}<td class="o-table__club"><span data-media="pc">${pc}</span><span data-media="sp">${sp}</span></td>
+     ${cell('point', 38)}${cell('match', 22)}${cell('win', 11)}${cell('draw', 5)}${cell('loss', 6)}</tr></table>`;
+  const now = new Date('2026-12-27T03:00:00Z');
+  const cup = {
+    id: 'jl-emperor-2026122701', sport: 'soccer', competition: '天皇杯', home: '鹿島アントラーズ', away: '横浜ＦＣ',
+    start: '2026-12-27T15:05:00+09:00', source: 'https://www.jleague.jp/match/emperor/2026/122701/',
+  };
+
+  it('鹿島から見た通算成績・過去の対戦と、相手の直近の試合を読む', async () => {
+    const { parseMatchStats } = await import('./sources/kashima-opponent.js');
+    const got = parseMatchStats(statsHtml());
+    expect(got.club).toBe('yokohamafc');
+    expect(got.total).toEqual({ played: 10, win: 8, draw: 0, loss: 2 });
+    expect(got.meetings).toEqual([
+      { date: '2025-11-08', home: true, score: '1-2', outcome: 'loss', competition: 'J1リーグ 第13節' },
+      { date: '2023-03-04', home: false, score: '3-1', outcome: 'win', competition: 'J1リーグ 第13節' },
+    ]);
+    expect(got.form).toEqual([
+      { opponent: '鳥栖', home: false, score: '1-3', outcome: 'loss', competition: 'J2リーグ' },
+      { opponent: '八戸', home: true, score: '3-1', outcome: 'win', competition: 'J2リーグ' },
+    ]);
+  });
+
+  it('勝・分・敗の合計が試合数と合わなければ通算成績を出さない', async () => {
+    const { parseMatchStats } = await import('./sources/kashima-opponent.js');
+    expect(parseMatchStats(statsHtml(11)).total).toBeUndefined();
+  });
+
+  it('得点上位5人と、同じ得点で載せきれなかった人数を数える', async () => {
+    const { parseScorers } = await import('./sources/kashima-opponent.js');
+    const { scorers, tied } = parseScorers(scorersHtml);
+    expect(scorers).toHaveLength(5);
+    expect(scorers[0]).toEqual({ player: '選手0', position: 'FW', number: 1, goals: 5 });
+    expect(tied).toBe(1);
+  });
+
+  it('次の試合は、終わった試合・過ぎた日の試合を除いていちばん早いもの', async () => {
+    const { nextKashimaMatch } = await import('./sources/kashima-opponent.js');
+    const events = [
+      { ...cup, id: 'later', start: '2027-02-09' },
+      cup,
+      { ...cup, id: 'done', start: '2026-12-27', result: { home: 1, away: 0 } },
+      { ...cup, id: 'old', start: '2026-12-26' },
+      { ...cup, id: 'other', start: '2026-12-27', home: '柏レイソル' },
+    ];
+    expect(nextKashimaMatch(events, now).id).toBe(cup.id);
+    expect(nextKashimaMatch([], now)).toBeUndefined();
+  });
+
+  it('相手のリーグの得点ランキングと順位も集め、取れない項目は同じ試合の前回分を残す', async () => {
+    const { collectNextOpponent } = await import('./sources/kashima-opponent.js');
+    const urls = [];
+    const pages = async (url) => {
+      urls.push(url);
+      if (url.endsWith('/stats/')) return statsHtml();
+      if (url.includes('/score/')) return scorersHtml;
+      return standingsHtml('横浜ＦＣ', '横浜FC');
+    };
+    const { next } = await collectNextOpponent([cup], now, pages);
+    expect(urls).toEqual([
+      'https://www.jleague.jp/match/emperor/2026/122701/stats/',
+      'https://www.jleague.jp/j2/stats/player/2026-27/score/search-list/?club=yokohamafc',
+      'https://www.jleague.jp/j2/standings/',
+    ]);
+    expect(next.standing).toEqual({ table: 'J2', rank: 4, points: 38, win: 11, draw: 5, loss: 6 });
+    expect(next.scorers).toHaveLength(5);
+
+    const fail = async () => {
+      throw new Error('HTTP 500');
+    };
+    const again = await collectNextOpponent([cup], now, fail, next);
+    expect(again.next).toEqual(next);
+    expect(again.report[0]).toMatch(/^✗.*HTTP 500/);
+    // 次の試合が変わったら、前の相手の情報は持ち越さない
+    const other = await collectNextOpponent([{ ...cup, id: 'x', away: '柏レイソル' }], now, fail, next);
+    expect(other.next).toEqual({ eventId: 'x', opponent: '柏レイソル' });
+  });
+
+  it('海外クラブは ACL の結果と順位表から読む', async () => {
+    const { collectNextOpponent } = await import('./sources/kashima-opponent.js');
+    const side = (s, pc, sp) =>
+      `<div class="m-schedule__team-${s} m-schedule__team"><span class="m-schedule__team-name" data-media="pc">${pc}</span><span class="m-schedule__team-name" data-media="sp">${sp}</span></div>`;
+    const acl = (id, h, hs, as, a) =>
+      `<div class="m-schedule m-schedule--game-over" id="${id}">${side('home', ...h)}<div class="m-schedule__match-info"><p class="m-schedule__score">${hs}</p><p class="m-schedule__score">${as}</p></div>${side('away', ...a)}</div>`;
+    const daejeon = ['大田ハナ・シチズン', '大田'];
+    const html = acl('2026110332', ['柏レイソル', '柏'], 2, 0, daejeon) + acl('2026112404', daejeon, 3, 2, ['北京FC', '北京FC']) + acl('2026112405', ['上海海港', '上海海港'], 1, 0, ['北京FC', '北京FC']);
+    const match = { ...cup, id: 'a', competition: 'ACLエリート', home: daejeon[0], away: '鹿島アントラーズ', source: 'https://www.jleague.jp/match/acle/2027/020905/' };
+    const { next } = await collectNextOpponent([match], now, async (url) =>
+      url.endsWith('/match/') ? html : url.endsWith('/standings/') ? standingsHtml(...daejeon) : '<html></html>',
+    );
+    expect(next.form).toEqual([
+      { date: '2026-11-24', opponent: '北京FC', home: true, score: '3-2', outcome: 'win', competition: 'ACLエリート' },
+      { date: '2026-11-03', opponent: '柏', home: false, score: '0-2', outcome: 'loss', competition: 'ACLエリート' },
+    ]);
+    expect(next.standing).toMatchObject({ table: 'ACL', rank: 4 });
+    expect(next.total).toBeUndefined();
+  });
+});

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
 import type { EventData, Sport } from './types';
 import {
   activeAbsences,
@@ -14,13 +15,32 @@ import {
   SPORT_LABEL,
 } from './schedule';
 import { validateEventData } from './validate';
-import { AbsenceCard, AbsenceList, EventRow, FeaturedCard, ResultRow, SquadTable, StandingsTable, SummaryBar, TeamFormCard } from './components';
+import { AbsenceCard, AbsenceList, EventRow, FeaturedCard, OpponentCard, ResultRow, SquadTable, StandingsTable, SummaryBar, TeamFormCard } from './components';
 
 // 絞り込みボタンの並び（鹿島はサッカーの中のチーム絞り込み）
 const FILTER_ORDER: SportFilter[] = ['all', 'baseball', 'soccer', 'kashima', 'handball', 'basketball', 'volleyball', 'tabletennis'];
 const PREFS_KEY = 'sports-dashboard:prefs';
 
 type SportFilter = Sport | 'all' | 'kashima';
+
+type RightTab = 'results' | 'standings' | 'squad';
+/** スマホで1つずつ切り替えて出す内容。form と squad は鹿島で絞り込んだときだけ */
+type MobileView = 'next' | 'form' | 'upcoming' | RightTab;
+
+const MOBILE_VIEWS: [MobileView, string][] = [
+  ['next', '注目'],
+  ['upcoming', '予定'],
+  ['results', '結果'],
+  ['standings', '順位表'],
+];
+const KASHIMA_VIEWS: [MobileView, string][] = [
+  ['next', '次の試合'],
+  ['form', '調子・不在'],
+  ['upcoming', '予定'],
+  ['results', '結果'],
+  ['standings', '順位'],
+  ['squad', 'メンバー'],
+];
 
 interface Prefs {
   sport: SportFilter;
@@ -53,15 +73,29 @@ function currentTime(): Date {
   return new Date();
 }
 
+function FeaturedToggle({ prefs, setPrefs, label }: { prefs: Prefs; setPrefs: Dispatch<SetStateAction<Prefs>>; label: string }) {
+  return (
+    <label className="toggle" title="日本代表の試合と注目の大会だけを表示">
+      <input
+        type="checkbox"
+        checked={prefs.featuredOnly}
+        disabled={prefs.sport === 'kashima'}
+        onChange={(e) => setPrefs((p) => ({ ...p, featuredOnly: e.target.checked }))}
+      />
+      {label}
+    </label>
+  );
+}
+
 export default function App() {
   const [data, setData] = useState<EventData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
   const [now, setNow] = useState(currentTime);
 
-  const [rightTab, setRightTab] = useState<'results' | 'standings' | 'squad'>('results');
-  // スマホでは1画面に収めるため、3つのパネルを切り替えて1つずつ表示する
-  const [mobileView, setMobileView] = useState<'next' | 'upcoming' | 'results'>('upcoming');
+  const [rightTab, setRightTab] = useState<RightTab>('results');
+  // スマホでは1画面に収めるため、内容を切り替えて1つずつ表示する
+  const [mobileView, setMobileView] = useState<MobileView>('upcoming');
   const [loading, setLoading] = useState(false);
   const [fetchedAt, setFetchedAt] = useState<Date | null>(null);
 
@@ -140,6 +174,23 @@ export default function App() {
   const absences = useMemo(() => activeAbsences(squad, now), [squad, now]);
   // 鹿島以外に切り替えたらメンバーのタブは無いので結果に戻す
   const tab = rightTab === 'squad' && !squad ? 'results' : rightTab;
+  const views = (prefs.sport === 'kashima' ? KASHIMA_VIEWS : MOBILE_VIEWS).filter(
+    ([key]) => (key !== 'squad' || squad) && (key !== 'form' || squad || kashimaRow),
+  );
+  // 鹿島だけの表示を選んだまま他の競技に切り替えたら、近い内容に移す
+  const view = views.some(([key]) => key === mobileView) ? mobileView : mobileView === 'form' ? 'next' : 'results';
+  const area = view === 'standings' || view === 'squad' ? 'results' : view;
+  const chooseView = (key: MobileView) => {
+    setMobileView(key);
+    if (key === 'results' || key === 'standings' || key === 'squad') setRightTab(key);
+  };
+  // PC の右パネルのタブ。画面の幅が変わっても同じ内容が出るよう、スマホ側の選択もそろえる
+  const chooseTab = (key: RightTab) => {
+    setRightTab(key);
+    setMobileView((v) => (v === 'results' || v === 'standings' || v === 'squad' ? key : v));
+  };
+  const next = data?.kashimaNext;
+  const opponent = next && board?.nextFeatured[0]?.id === next.eventId && prefs.sport === 'kashima' ? next : undefined;
   const summary = useMemo(() => (visible ? buildSummary(visible, now, side) : null), [visible, now, side]);
 
   const today = jstDateKey(now);
@@ -162,7 +213,14 @@ export default function App() {
           </p>
           <p>
             <span className="label">データ更新</span>
-            {data?.updatedAt ?? '―'}
+            {data ? (
+              <>
+                <span className="wide-only">{data.updatedAt.slice(0, 5)}</span>
+                {data.updatedAt.slice(5)}
+              </>
+            ) : (
+              '―'
+            )}
           </p>
           <button type="button" className="refresh" onClick={load} disabled={loading}>
             <span className={loading ? 'spin' : undefined} aria-hidden="true">
@@ -195,15 +253,7 @@ export default function App() {
             </button>
           ))}
         </div>
-        <label className="toggle">
-          <input
-            type="checkbox"
-            checked={prefs.featuredOnly}
-            disabled={prefs.sport === 'kashima'}
-            onChange={(e) => setPrefs((p) => ({ ...p, featuredOnly: e.target.checked }))}
-          />
-          日本代表・注目のみ表示
-        </label>
+        <FeaturedToggle prefs={prefs} setPrefs={setPrefs} label="日本代表・注目のみ表示" />
       </nav>
 
       {error && <p className="notice">データを読み込めませんでした（{error}）。時間をおいて「最新に更新」を押してください。</p>}
@@ -212,21 +262,16 @@ export default function App() {
       {board && summary && (
         <>
           <SummaryBar summary={summary} side={side} />
-          <nav className="views" aria-label="表示する一覧">
-            {(
-              [
-                ['next', '注目'],
-                ['upcoming', '予定'],
-                ['results', '結果・順位'],
-              ] as const
-            ).map(([key, label]) => (
-              <button key={key} type="button" aria-pressed={mobileView === key} onClick={() => setMobileView(key)}>
+          <nav className="views" aria-label="表示する内容">
+            {views.map(([key, label]) => (
+              <button key={key} type="button" aria-pressed={view === key} onClick={() => chooseView(key)}>
                 {label}
               </button>
             ))}
+            {prefs.sport !== 'kashima' && <FeaturedToggle prefs={prefs} setPrefs={setPrefs} label="代表・注目" />}
           </nav>
 
-          <main className={`grid show-${mobileView}`}>
+          <main className={`grid show-${area}`}>
             <section className="panel area-next" aria-labelledby="h-next">
               <h2 id="h-next" className="panel-title">
                 {prefs.sport === 'kashima' ? (
@@ -237,11 +282,12 @@ export default function App() {
                   </>
                 )}
               </h2>
-              <div className="panel-body featured">
+              <div className="panel-body featured" key={`${prefs.sport}-${view}`}>
                 {board.nextFeatured.length === 0 && <p className="empty">予定されている注目試合はありません</p>}
                 {board.nextFeatured.map((e) => (
                   <FeaturedCard key={e.id} event={e} now={now} />
                 ))}
+                {opponent && <OpponentCard next={opponent} />}
                 {squad && <AbsenceCard absences={absences} players={squad.players} label={KASHIMA.label} />}
                 {kashimaRow && <TeamFormCard row={kashimaRow} label={KASHIMA.label} />}
               </div>
@@ -251,7 +297,7 @@ export default function App() {
               <h2 id="h-upcoming" className="panel-title">
                 これからの予定<span className="count">{board.upcoming.reduce((n, g) => n + g.events.length, board.ongoing.length)}件</span>
               </h2>
-              <div className="panel-body">
+              <div className="panel-body" key={prefs.sport}>
                 {board.ongoing.length > 0 && (
                   <div className="day">
                     <h3 className="day-head is-today">開催中・本日</h3>
@@ -286,7 +332,7 @@ export default function App() {
                   id="tab-results"
                   aria-selected={tab === 'results'}
                   aria-controls="tabpanel-right"
-                  onClick={() => setRightTab('results')}
+                  onClick={() => chooseTab('results')}
                 >
                   {squad ? '結果' : '最近の結果'}
                   <span className="count">{board.results.length}件</span>
@@ -297,7 +343,7 @@ export default function App() {
                   id="tab-standings"
                   aria-selected={tab === 'standings'}
                   aria-controls="tabpanel-right"
-                  onClick={() => setRightTab('standings')}
+                  onClick={() => chooseTab('standings')}
                 >
                   {squad ? '順位' : '順位表'}
                   <span className="count">{standings.length}表</span>
@@ -309,7 +355,7 @@ export default function App() {
                     id="tab-squad"
                     aria-selected={tab === 'squad'}
                     aria-controls="tabpanel-right"
-                    onClick={() => setRightTab('squad')}
+                    onClick={() => chooseTab('squad')}
                   >
                     メンバー<span className="count">{squad.players.length}人</span>
                   </button>
@@ -317,13 +363,15 @@ export default function App() {
               </div>
               <div
                 className="panel-body"
+                // 切り替えたら、いちばん上から見せる
+                key={`${prefs.sport}-${tab}`}
                 id="tabpanel-right"
                 role="tabpanel"
                 aria-labelledby={`tab-${tab}`}
               >
                 {tab === 'squad' && squad ? (
                   <>
-                    <section className="standings" aria-label="出られない選手">
+                    <section className="standings squad-absences" aria-label="出られない選手">
                       <h3 className="standings-title">
                         <span>出られない選手</span>
                         <span className="count">代表・負傷・出場停止</span>
@@ -355,10 +403,11 @@ export default function App() {
       )}
 
       <footer className="footer">
-        <p>
+        <p className="phone-only">情報元：各リーグ・連盟の公式サイトほか（1時間ごとに収集）</p>
+        <p className="wide-only">
           情報元：JFA、Ｊリーグ公式、鹿島アントラーズ公式、NPB、MLB、日本バレーボール協会、リーグＨ、テレ東卓球NEWS ほか報道・公式発表。1時間ごとに自動で集めています。
         </p>
-        <p>放送・配信予定は変更されることがあります。最新の情報は各公式サイトでご確認ください。</p>
+        <p className="wide-only">放送・配信予定は変更されることがあります。最新の情報は各公式サイトでご確認ください。</p>
       </footer>
     </div>
   );

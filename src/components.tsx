@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import type { Absence, Broadcast, FormResult, Goal, Sport, SportEvent, Squad, StandingRow, Standings } from './types';
+import type { Absence, Broadcast, FormResult, Goal, NextOpponent, OpponentGame, Sport, SportEvent, Squad, StandingRow, Standings } from './types';
 import type { Side } from './schedule';
 import {
   ABSENCE_LABEL,
@@ -64,15 +64,18 @@ function Links({ event }: { event: SportEvent }) {
 export function SummaryBar({ summary, side = JAPAN }: { summary: Summary; side?: Side }) {
   const { win, draw, loss } = summary.record;
   const items = [
-    { label: '今日の試合・大会', value: summary.today, unit: '件' },
-    { label: '今後7日間', value: summary.week, unit: '件' },
-    { label: 'うち地上波で見られる', value: summary.freeTv, unit: '件' },
+    { label: '今日の試合・大会', short: '今日', value: summary.today, unit: '件' },
+    { label: '今後7日間', short: '7日間', value: summary.week, unit: '件' },
+    { label: 'うち地上波で見られる', short: 'うち地上波', value: summary.freeTv, unit: '件' },
   ];
   return (
     <section className="summary" aria-label="概要">
       {items.map((it) => (
         <div className="stat" key={it.label}>
-          <p className="stat-label">{it.label}</p>
+          <p className="stat-label">
+            <span className="wide-only">{it.label}</span>
+            <span className="phone-only">{it.short}</span>
+          </p>
           <p className="stat-value">
             {it.value}
             <span className="stat-unit">{it.unit}</span>
@@ -80,7 +83,9 @@ export function SummaryBar({ summary, side = JAPAN }: { summary: Summary; side?:
         </div>
       ))}
       <div className="stat">
-        <p className="stat-label">{side === JAPAN ? '日本代表' : side.label} 直近30日の成績</p>
+        <p className="stat-label">
+          {side === JAPAN ? '日本代表' : side.label} 直近30日<span className="wide-only">の成績</span>
+        </p>
         <p className="stat-value">
           {win}
           <span className="stat-unit">勝</span>
@@ -216,15 +221,17 @@ export function FeaturedCard({ event, now }: { event: SportEvent; now: Date }) {
           </>
         )}
       </p>
-      <p className="card-sub" title={event.competition}>
-        {event.competition}
-        {event.round && ` ${event.round}`}
-      </p>
-      {event.venue && (
-        <p className="card-sub" title={event.venue}>
-          {event.venue}
+      <div className="card-subs">
+        <p className="card-sub" title={event.competition}>
+          {event.competition}
+          {event.round && ` ${event.round}`}
         </p>
-      )}
+        {event.venue && (
+          <p className="card-sub" title={event.venue}>
+            {event.venue}
+          </p>
+        )}
+      </div>
       {event.note && (
         <p className="card-sub note" title={event.note}>
           {event.note}
@@ -373,6 +380,113 @@ export function TeamFormCard({ row, label }: { row: StandingRow; label: string }
           <h4 className="team-form-head">順位の推移（節ごと）</h4>
           <RankChart ranks={ranks} teams={20} />
         </>
+      )}
+    </article>
+  );
+}
+
+/** "2025-11-08" → "25/11/8" */
+const shortDate = (d: string) => `${d.slice(2, 4)}/${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+
+function OpponentGames({ games }: { games: OpponentGame[] }) {
+  return (
+    <ul className="opp-games">
+      {games.map((g, i) => (
+        <li key={i} title={[g.date, g.competition].filter(Boolean).join(' ')}>
+          <span className={`form-badge form-${g.outcome}`}>{OUTCOME_LABEL[g.outcome]}</span>
+          <span className="opp-game-name">{g.opponent ?? (g.date && shortDate(g.date))}</span>
+          <span className="ha">
+            <span className="wide-only">{g.home ? 'ホーム' : 'アウェー'}</span>
+            <span className="phone-only" title={g.home ? 'ホーム' : 'アウェー'}>
+              {g.home ? '(H)' : '(A)'}
+            </span>
+          </span>
+          <span className="opp-game-score">{g.score}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** 次の相手の情報（過去の対戦成績・相手の直近5試合・相手の得点上位） */
+export function OpponentCard({ next }: { next: NextOpponent }) {
+  const { total, meetings, form, scorers, standing } = next;
+  const missing = [!total && !meetings && '過去の対戦成績', !form && '直近の試合', !scorers && '得点上位の選手'].filter(Boolean);
+  // 直近の試合がすべて同じ大会なら、見出しに大会名を出す
+  const comp = form && new Set(form.map((f) => f.competition)).size === 1 ? form[0].competition : undefined;
+  return (
+    <article className="card opponent sport-soccer">
+      <p className="meta">
+        <span className="opp-name">相手：{next.opponent}</span>
+        {standing && (
+          <span>
+            {standing.table} <b>{standing.rank}位</b> {standing.win}勝{standing.draw}分{standing.loss}敗
+          </span>
+        )}
+      </p>
+      {total && (
+        <div className="opp-total">
+          <p>
+            <span className="opp-head">通算{total.played}試合（鹿島から見て）</span>
+            <b>
+              {total.win}勝{total.draw}分{total.loss}敗
+            </b>
+          </p>
+          <div className="opp-bar" aria-hidden="true">
+            {(['win', 'draw', 'loss'] as const).map(
+              (k) => total[k] > 0 && <span key={k} className={`opp-bar-${k}`} style={{ flexGrow: total[k] }} />,
+            )}
+          </div>
+        </div>
+      )}
+      <div className="opp-cols">
+        {meetings && (
+          <section>
+            <h4 className="opp-head">鹿島との過去{meetings.length}試合</h4>
+            <OpponentGames games={meetings} />
+          </section>
+        )}
+        {form && (
+          <section>
+            <h4 className="opp-head">
+              相手の直近{form.length}試合{comp && `（${comp}）`}
+            </h4>
+            <OpponentGames games={form} />
+          </section>
+        )}
+      </div>
+      {scorers && (
+        <section>
+          <h4 className="opp-head">相手の得点上位（今季{next.league}）</h4>
+          <ul className="opp-scorers">
+            {scorers.map((p) => (
+              <li key={p.player}>
+                <span className="opp-pos">
+                  {p.position}
+                  {p.number}
+                </span>
+                <span className="opp-game-name">{p.player}</span>
+                <b>{p.goals}点</b>
+              </li>
+            ))}
+            {next.scorersTied ? <li className="muted">ほか{next.scorersTied}人が{scorers[scorers.length - 1].goals}点</li> : null}
+          </ul>
+        </section>
+      )}
+      {missing.length > 0 && <p className="opp-missing">{missing.join('・')}は、Ｊリーグ公式から取得できていません。</p>}
+      {(next.source || next.scorersSource) && (
+        <p className="links opp-links">
+          {next.source && (
+            <a href={next.source} target="_blank" rel="noreferrer">
+              出典（対戦・直近）
+            </a>
+          )}
+          {next.scorersSource && (
+            <a href={next.scorersSource} target="_blank" rel="noreferrer">
+              出典（得点）
+            </a>
+          )}
+        </p>
       )}
     </article>
   );

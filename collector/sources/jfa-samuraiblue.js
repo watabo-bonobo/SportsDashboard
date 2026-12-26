@@ -39,7 +39,10 @@ export function parse(html, url) {
     if (!dateText || !team) return;
     const date = parseJfaDate(dateText, pageYear);
     if (!date) return;
-    const comp = row.find('td.comp_name').text().trim();
+    // 中止・延期の試合は、行が残ったまま大会名の頭に【中止※2】【延期※１】と付く
+    const label = row.find('td.comp_name').text().trim();
+    const cancelled = /^【(中止|延期)[^】]*】/.test(label);
+    const comp = label.replace(/^【(中止|延期)[^】]*】/, '');
     const href = row.find('td.comp_name a').attr('href');
     const place = row.find('td.place').text().trim();
     const scoreText = row.find('td.score').text().replace(/\s+/g, ' ').trim();
@@ -56,6 +59,8 @@ export function parse(html, url) {
     };
     const result = parseJfaScore(scoreText);
     if (result) ev.result = result;
+    // 前回までに集めた分も消せるよう、ここでは捨てずに印だけ付ける（mergeEvents が外す）
+    if (cancelled) ev.cancelled = true;
     events.push(ev);
   });
   return events;

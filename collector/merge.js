@@ -28,8 +28,21 @@ export function naturalKey(e) {
 }
 
 /**
+ * 「天皇杯 準決勝（2試合）」のような手入力の仮の予定に、同じ日・同じ大会の実際の試合がそろったか。
+ * 手入力の大会名は「天皇杯 第106回」のように、集めた試合の大会名の後ろに回数が付くことがある
+ */
+function isReplacedPlaceholder(e, events) {
+  if (e.home || e.away || e.end) return false;
+  const date = e.start.slice(0, 10);
+  return events.some(
+    (m) => m.home && m.away && m.sport === e.sport && m.start.slice(0, 10) === date && e.competition.startsWith(m.competition),
+  );
+}
+
+/**
  * base: 前回までのデータ, collected: 今回収集したイベント
- * 収集で見つからなかった既存イベントはそのまま残す（過去の結果を消さないため）
+ * 収集で見つからなかった既存イベントはそのまま残す（過去の結果を消さないため）。
+ * 中止・延期になった試合（cancelled）と、実際の試合に置き換わった仮の予定は外す
  */
 export function mergeEvents(base, collected) {
   const byId = new Map(base.map((e) => [e.id, e]));
@@ -49,7 +62,8 @@ export function mergeEvents(base, collected) {
     seen.add(e.id);
     idByKey.set(naturalKey(merged), e.id);
   }
-  return [...byId.values()].sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
+  const live = [...byId.values()].filter((e) => !e.cancelled);
+  return live.filter((e) => !isReplacedPlaceholder(e, live)).sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
 }
 
 /** 古すぎるイベントを落とす（終了から keepDays 日以上前） */

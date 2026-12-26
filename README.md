@@ -39,7 +39,7 @@ GitHub Actions（`.github/workflows/deploy.yml`）が **1時間ごと** に各�
 | 日本バレーボール協会「日本代表 日程」 | 男女日本代表の大会・期間・会場 | `collector/sources/jva.js` |
 | 日本ハンドボール協会「日本代表」 | 男女日本代表（彗星JAPAN・おりひめジャパン）の大会と期間（合宿・遠征は除く） | `collector/sources/jha.js` |
 | リーグＨ「日程・結果」 | ハンドボールのトップリーグ（男女）の直近7日〜3週間先の試合・結果 | `collector/sources/leagueh.js` |
-| テレ東卓球「大会日程」 | WTT・ITTF の大会と期間 | `collector/sources/tvtokyo-tabletennis.js` |
+| テレ東卓球「大会日程」 | WTT・ITTF の大会と期間（掲載中の全年分。1件も読めないときは失敗として記録） | `collector/sources/tvtokyo-tabletennis.js` |
 
 自動で取れない情報（バスケ日本代表、代表戦や野球の放送局など）は `public/data/events.json` に手で書きます。
 収集した情報と同じ試合があれば、手入力の放送局や時刻は残したまま、結果などが上書きされます。

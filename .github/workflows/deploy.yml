@@ -5,8 +5,9 @@ on:
     branches: [main]
   schedule:
     # 1時間ごとに試合情報を集め直して公開する。
-    # GitHub は混雑すると定期実行を間引く（毎時1回の設定だと実際は4〜7時間おきだった）ので、
-    # 15分おきに起動し、前回の公開から50分たっていなければ収集を飛ばす。
+    # GitHub は混雑すると定期実行を間引く（毎時1回の設定だと実際は4〜7時間おき、15分おきにしても
+    # 4時間に1回だった）。ふだんは下の next ジョブが次の実行を予約し、定期実行はそれが途切れたときの予備。
+    # 前回の公開から50分たっていなければ収集を飛ばす。
     - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
 
@@ -79,10 +80,45 @@ jobs:
       - id: deployment
         uses: actions/deploy-pages@v4
 
+  # 前回の公開から58分たつまで待って、次の実行を予約する（定期実行の間引き対策）。
+  # 待っているのは常に1つだけ: 新しい実行の next が始まると、待っている古い next は取り消される。
+  next:
+    needs: [check, deploy]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      actions: write
+      deployments: read
+    concurrency:
+      group: next-run
+      cancel-in-progress: true
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WAIT_AFTER_DEPLOY_MINUTES: 58
+      CHECK_RESULT: ${{ needs.check.result }}
+    steps:
+      - name: Wait and dispatch the next run
+        run: |
+          last=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=github-pages&per_page=1" \
+            --jq '.[0].created_at // empty') || last=""
+          now=$(date +%s)
+          if [ -n "$last" ]; then target=$(( $(date -d "$last" +%s) + WAIT_AFTER_DEPLOY_MINUTES * 60 )); else target=$(( now + WAIT_AFTER_DEPLOY_MINUTES * 60 )); fi
+          wait=$(( target - now ))
+          [ "$wait" -lt 0 ] && wait=0
+          # 判定ジョブが失敗したときは公開されていないので、すぐ予約し直して空回りしないよう丸ごと待つ
+          [ "$CHECK_RESULT" != "success" ] && wait=$(( WAIT_AFTER_DEPLOY_MINUTES * 60 ))
+          [ "$wait" -gt $(( WAIT_AFTER_DEPLOY_MINUTES * 60 )) ] && wait=$(( WAIT_AFTER_DEPLOY_MINUTES * 60 ))
+          echo "前回の公開: ${last:-不明}。${wait}秒待ってから次の実行を予約します"
+          sleep "$wait"
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/dispatches" \
+            -f ref="${{ github.event.repository.default_branch }}"
+          echo "次の実行を予約しました"
+
   # 公開リポジトリは60日間コミットが無いと定期実行が止まるので、
   # 最後のコミットから45日たったら空のコミットを1つ積んで止まらないようにする
   keepalive:
-    if: github.event_name == 'schedule'
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write

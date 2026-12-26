@@ -73,20 +73,37 @@ describe('Ｊリーグ', () => {
 });
 
 describe('テレ東卓球', () => {
-  it('年をまたぐ期間を読む', () => {
-    expect(tt.parseRange('10/27［火］-11/1［日］（予定）', NOW)).toEqual({ start: '2026-10-27', end: '2026-11-01' });
-    expect(tt.parseRange('12/30［水］-1/3［日］（予定）', NOW)).toEqual({ start: '2026-12-30', end: '2027-01-03' });
-    expect(tt.parseRange('1/5［火］-10［日］（予定）', NOW)).toEqual({ start: '2027-01-05', end: '2027-01-10' });
+  const url = 'https://www.tv-tokyo.co.jp/tabletennis/tournament/';
+  const item = (tag, attrs, date, title) => `<li><${tag} ${attrs} class="p-schedule__event">
+    <div class="p-schedule__event-date-grade"><p class="p-schedule__event-date">${date}</p><p class="p-schedule__event-grade">WTTチャンピオンズ</p></div>
+    <div class="p-schedule__event-info"><div class="p-schedule__event-heading"><h4>${title}</h4>
+    <span class="p-schedule__major-badge">世界四大決戦</span></div></div></${tag}></li>`;
+
+  it('期間を読む（年またぎ・同じ月の省略・1日だけ）', () => {
+    expect(tt.parseRange('10/27(火) – 11/1(日)', 2026)).toEqual({ start: '2026-10-27', end: '2026-11-01' });
+    expect(tt.parseRange('12/30(水) – 1/3(日)', 2026)).toEqual({ start: '2026-12-30', end: '2027-01-03' });
+    expect(tt.parseRange('1/5(火) – 10(日)', 2027)).toEqual({ start: '2027-01-05', end: '2027-01-10' });
+    expect(tt.parseRange('1/5(火)', 2027)).toEqual({ start: '2027-01-05', end: '2027-01-05' });
+    expect(tt.parseRange('未定', 2027)).toBeNull();
+    expect(tt.parseRange('1/5(火)', NaN)).toBeNull();
   });
 
-  it('大会カードを読む', () => {
-    const html = `<ul><li class="p-schedule__card"><a href="https://www.tv-tokyo.co.jp/tabletennis/tournament/china_smash_2026/"><h3 class="p-schedule__card-title">WTTチャイナスマッシュ 2026</h3><p class="p-schedule__card-date">10/1<span>［木］</span><i>-</i>11<span>［日］（予定）</span></p></a></li>
-      <li class="p-schedule__card"><div><h3 class="p-schedule__card-title">WTTチャンピオンズ モンペリエ 2026</h3><p class="p-schedule__card-date">10/27<span>［火］</span><i>-</i>11/1<span>［日］（予定）</span></p></div></li></ul>`;
-    const events = tt.parse(html, 'https://www.tv-tokyo.co.jp/tabletennis/tournament/', NOW);
-    expect(events.map((e) => [e.title, e.start, e.end])).toEqual([
-      ['WTTチャイナスマッシュ 2026', '2026-10-01', '2026-10-11'],
-      ['WTTチャンピオンズ モンペリエ 2026', '2026-10-27', '2026-11-01'],
+  it('年ごとの一覧から大会を読み、コメントアウトされた大会は除く', () => {
+    const html = `<div data-schedule-year="2026" hidden><ul class="p-schedule__events">
+        ${item('a', 'href="/tabletennis/tournament/wtt_finals_hongkong_2026/"', '12/9<small>(水)</small> – 12/13<small>(日)</small>', 'WTTファイナルズ 香港 2026')}
+        <!--${item('div', '', '11/21<small>(土)</small> – 11/28<small>(土)</small>', 'ITTF 世界ユース選手権 2026')}--></ul></div>
+      <div data-schedule-year="2027"><ul class="p-schedule__events">
+        ${item('div', '', '1/19<small>(火)</small> – 1/24<small>(日)</small>', 'WTTチャンピオンズ 上海 2027')}
+        ${item('div', '', '12/7<small>(火)</small> – 12/12<small>(日)</small>', 'WTTファイナルズ 香港 2027')}</ul></div>`;
+    expect(tt.parse(html, url).map((e) => [e.title, e.start, e.end, e.source])).toEqual([
+      ['WTTファイナルズ 香港 2026', '2026-12-09', '2026-12-13', `${url}wtt_finals_hongkong_2026/`],
+      ['WTTチャンピオンズ 上海 2027', '2027-01-19', '2027-01-24', url],
+      ['WTTファイナルズ 香港 2027', '2027-12-07', '2027-12-12', url],
     ]);
+  });
+
+  it('1件も読めないときは0件の成功ではなく失敗にする', () => {
+    expect(() => tt.parse('<html><body></body></html>', url)).toThrow('大会を読み取れませんでした');
   });
 });
 

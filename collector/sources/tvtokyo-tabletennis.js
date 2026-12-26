@@ -8,37 +8,37 @@ export function urls() {
 }
 
 /**
- * "10/27［火］-11/1［日］（予定）" → { start, end }
- * 年は書かれていないので、基準日から見て一番近い年を選ぶ
+ * "1/19(火) – 1/24(日)" → { start, end }
+ * 日付に年は書かれていないので、ページの年の見出し（data-schedule-year）を year で渡す
  */
-export function parseRange(text, now) {
-  const m = text.replace(/［.*?］|（.*?）|\s/g, '').match(/^(\d{1,2})\/(\d{1,2})-(?:(\d{1,2})\/)?(\d{1,2})$/);
-  if (!m) return null;
-  const nowY = Number(now.toISOString().slice(0, 4));
-  const nowM = Number(now.toISOString().slice(5, 7));
+export function parseRange(text, year) {
+  const m = text
+    .normalize('NFKC')
+    .replace(/\(.*?\)|\s/g, '')
+    .match(/^(\d{1,2})\/(\d{1,2})(?:[-–—~〜](?:(\d{1,2})\/)?(\d{1,2}))?$/);
+  if (!m || !Number.isInteger(year)) return null;
   const sm = Number(m[1]);
-  let y = nowY;
-  if (sm - nowM > 6) y -= 1;
-  else if (nowM - sm > 6) y += 1;
+  const sd = Number(m[2]);
   const em = m[3] ? Number(m[3]) : sm;
-  const ey = em < sm ? y + 1 : y;
+  const ed = m[4] ? Number(m[4]) : sd;
   const d = (yy, mm, dd) => `${yy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
-  return { start: d(y, sm, Number(m[2])), end: d(ey, em, Number(m[4])) };
+  return { start: d(year, sm, sd), end: d(em < sm ? year + 1 : year, em, ed) };
 }
 
 export function slugId(title) {
   return `tt-${title.replace(/\s+/g, '-').replace(/[^\p{L}\p{N}-]/gu, '').toLowerCase()}`;
 }
 
-export function parse(html, url, now) {
+export function parse(html, url) {
   const $ = cheerio.load(html);
   const events = [];
-  $('.p-schedule__card').each((_, el) => {
+  $('.p-schedule__event').each((_, el) => {
     const card = $(el);
-    const title = card.find('.p-schedule__card-title').text().trim();
-    const range = parseRange(card.find('.p-schedule__card-date').text(), now);
+    const title = card.find('.p-schedule__event-heading h4').text().trim();
+    const year = Number(card.closest('[data-schedule-year]').attr('data-schedule-year'));
+    const range = parseRange(card.find('.p-schedule__event-date').text(), year);
     if (!title || !range) return;
-    const href = card.find('a[href]').attr('href');
+    const href = card.attr('href');
     events.push({
       id: slugId(title),
       sport: 'tabletennis',
@@ -50,5 +50,7 @@ export function parse(html, url, now) {
       source: href ? new URL(href, url).toString() : url,
     });
   });
+  // 年間日程のページなので0件はありえない。ページの作りが変わったことに気づけるよう失敗として報告する
+  if (events.length === 0) throw new Error('大会を読み取れませんでした（ページの作りが変わった可能性）');
   return events;
 }

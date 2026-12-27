@@ -137,6 +137,32 @@ describe('mergeEvents', () => {
   });
 });
 
+describe('中止・延期と仮の予定', () => {
+  const row = (date, comp, team) =>
+    `<tr><td class="date">${date}</td><td class="comp_name"><a href="/samuraiblue/x/">${comp}</a></td><td class="score">-</td><td class="team">${team}</td><td class="place">大阪／吹田</td></tr>`;
+  const url = 'https://www.jfa.jp/samuraiblue/schedule_result/2026.html';
+
+  it('中止・延期になった日本代表戦は、前回までに集めた分も含めて外す', () => {
+    const before = jfa.parse(`<table>${row('12/30(水)', 'キリンチャレンジカップ2026', '未定')}${row('2027/3/25(木)', 'キリンチャレンジカップ2027', '未定')}</table>`, url);
+    expect(before).toHaveLength(2);
+    const now = jfa.parse(
+      `<table>${row('12/30(水)', '【中止※2】キリンチャレンジカップ2026', '未定')}${row('2027/1/11(月)', '【延期※１】AFC アジアカップ', 'インドネシア')}${row('2027/3/25(木)', 'キリンチャレンジカップ2027', '未定')}</table>`,
+      url,
+    );
+    expect(mergeEvents(before, now).map((e) => e.start)).toEqual(['2027-03-25']);
+  });
+
+  it('同じ日・同じ大会の試合がそろったら、手入力の仮の予定を外す', () => {
+    const slot = (id, start) => ({ id, sport: 'soccer', competition: '天皇杯 第106回', title: '天皇杯', start });
+    const match = (id, competition, start) => ({ id, sport: 'soccer', competition, home: 'A', away: id, start });
+    const out = mergeEvents(
+      [slot('sf', '2026-12-27'), slot('final', '2027-01-01')],
+      [match('m1', '天皇杯', '2026-12-27T13:10:00+09:00'), match('m2', '明治安田J1リーグ', '2027-01-01')],
+    );
+    expect(out.map((e) => e.id).sort()).toEqual(['final', 'm1', 'm2']);
+  });
+});
+
 describe('ACL', () => {
   const group = (head, matches) => `<div class="p-game-schedule__group">
     <div class="m-section-header"><div class="m-section-header__h2-eyebrow--logo-text-container m-section-header__h2-eyebrow--logo-text-container-pc"><span>${head}</span></div>
